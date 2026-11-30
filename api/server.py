@@ -556,20 +556,16 @@ async def image_to_text(
 
                     "store_misp": False,
 
-                    "description": {
-                        "frame_start": 1,
-                        "frame_end": 1,
-
-                        "text": {
-                            "image_description": model_result.get(
-                                "image_description"
-                            ),
-
-                            "investigative_findings": model_result.get(
-                                "investigative_findings",
-                                [],
-                            ),
-                        },
+                    "text": {
+                        "caption": model_result.get("caption", ""),
+                        "rag_enabled": model_result.get("rag_enabled", False),
+                        "image_description": model_result.get("image_description", ""),
+                        "investigative_findings": model_result.get("investigative_findings", []),
+                        "retrieved_knowledge": model_result.get("retrieved_knowledge", []),
+                        "rag_provenance": model_result.get("rag_provenance", {}),
+                        "structured_validation_warnings": model_result.get(
+                            "structured_validation_warnings", []
+                        ),
                     },
                 })
 

@@ -5,6 +5,8 @@ import requests
 import streamlit as st
 from PIL import Image
 
+import json
+
 def display_rag_results(text):
     if not text.get("rag_enabled", False):
         st.success(text.get("caption", ""))
@@ -338,6 +340,8 @@ with col2:
 
                     data = response.json()
 
+                    st.session_state["last_json_output"] = data
+
 
                     # ======================================
                     # SINGLE IMAGE RESPONSE
@@ -423,17 +427,7 @@ with col2:
                                 == "success"
                             ):
 
-                                caption = (
-                                    result
-                                    .get(
-                                        "text",
-                                        {},
-                                    )
-                                    .get(
-                                        "caption",
-                                        "",
-                                    )
-                                )
+
 
                                 display_rag_results(result["text"])
 
@@ -482,3 +476,25 @@ with col2:
                     st.error(
                         f"Unexpected error: {exc}"
                     )
+
+    if "last_json_output" in st.session_state:
+
+        st.divider()
+
+        st.download_button(
+            label="Download JSON Results",
+            data=json.dumps(
+                st.session_state["last_json_output"],
+                indent=4,
+                ensure_ascii=False,
+            ),
+            file_name="cmalign_results.json",
+            mime="application/json",
+            on_click="ignore",
+            use_container_width=True,
+        )
+
+        with st.expander("View Raw JSON Output"):
+            st.json(
+                st.session_state["last_json_output"]
+            )
