@@ -21,6 +21,8 @@ import zipfile
 
 from pathlib import Path
 
+import uuid
+
 from models.showo2_qwen3_service import (
     Showo2Qwen3Service,
 )
@@ -217,9 +219,7 @@ async def prepare_request_images(
 
     prepared_images = []
 
-    # More than one uploaded object automatically
-    # means batch response format.
-    batch_mode = len(files) > 1
+
 
 
     for upload_index, upload in enumerate(
@@ -271,10 +271,6 @@ async def prepare_request_images(
 
         if suffix == ".zip":
 
-            # A ZIP always uses the batch-style
-            # response, even if it contains only
-            # one image.
-            batch_mode = True
 
             zip_path = (
                 upload_dir
@@ -410,10 +406,7 @@ async def prepare_request_images(
         )
 
 
-    return (
-        prepared_images,
-        batch_mode,
-    )
+    return prepared_images
 
 
 # ==========================================================
@@ -474,10 +467,7 @@ async def image_to_text(
         # 1. Save uploads and extract ZIP files
         # ==================================================
 
-        (
-            prepared_images,
-            batch_mode,
-        ) = await prepare_request_images(
+        prepared_images = await prepare_request_images(
             files=files,
             tmp_dir=tmp_dir,
         )
@@ -520,9 +510,8 @@ async def image_to_text(
             )
         )
 
-
         # ==================================================
-        # 4. Construct output
+        # 4. Construct unified output
         # ==================================================
 
         date_iso8601 = (
@@ -530,63 +519,59 @@ async def image_to_text(
             .isoformat()
         )
 
+        # Ensure every input has a corresponding model result.
+        if len(model_results) != len(prepared_images):
+            raise HTTPException(
+                status_code=500,
+                detail="Model returned an unexpected number of results",
+            )
+
+        # ==================================================
+        # 5. Build results
+        # ==================================================
+
         results = []
 
-
-        for (
-            image_info,
-            model_result,
-        ) in zip(
-            prepared_images,
-            model_results,
+        for image_info, model_result in zip(
+                prepared_images,
+                model_results,
         ):
+
+            image_id = str(uuid.uuid4())
 
             # ----------------------------------------------
             # Successful image
             # ----------------------------------------------
 
-            if (
-                model_result["status"]
-                == "success"
-            ):
+            if model_result["status"] == "success":
 
-                caption = (
-                    model_result["caption"]
-                )
+                results.append({
+                    "in_id": image_id,
 
-                results.append(
-                    {
-                        "in_filename":
-                            image_info["name"],
+                    "in_filename": image_info["name"],
 
-                        "status":
-                            "success",
+                    "status": "success",
+
+                    "image": True,
+
+                    "store_misp": False,
+
+                    "description": {
+                        "frame_start": 1,
+                        "frame_end": 1,
 
                         "text": {
-                                "caption": caption,
-                                "rag_enabled": model_result.get("rag_enabled", False),
-                                "image_description": model_result.get("image_description"),
-                                "investigative_findings": model_result.get("investigative_findings", []),
-                                "retrieved_knowledge": model_result.get("retrieved_knowledge", []),
-                                "rag_provenance": model_result.get("rag_provenance"),
-                                "structured_validation_warnings": model_result.get(
-                                    "structured_validation_warnings", []
-                                ),
-                            },
-                        "image":
-                            True,
+                            "image_description": model_result.get(
+                                "image_description"
+                            ),
 
-                        "store_misp":
-                            False,
-
-                        "description": {
-                            "frame_start": 1,
-                            "frame_end": 1,
-                            "text": caption,
+                            "investigative_findings": model_result.get(
+                                "investigative_findings",
+                                [],
+                            ),
                         },
-                    }
-                )
-
+                    },
+                })
 
             # ----------------------------------------------
             # Failed image
@@ -594,84 +579,21 @@ async def image_to_text(
 
             else:
 
-                results.append(
-                    {
-                        "in_filename":
-                            image_info["name"],
+                results.append({
+                    "in_id": image_id,
 
-                        "status":
-                            "error",
+                    "in_filename": image_info["name"],
 
-                        "error":
-                            model_result["error"],
-                    }
-                )
+                    "status": "error",
 
-
-        # ==================================================
-        # 5. ONE NORMAL IMAGE
-        #
-        # Preserve the exact old API structure.
-        #
-        # This is important for Jack's existing
-        # integration.
-        # ==================================================
-
-        if (
-            not batch_mode
-            and len(results) == 1
-        ):
-
-            result = results[0]
-
-
-            if (
-                result["status"]
-                == "error"
-            ):
-
-                raise HTTPException(
-                    status_code=422,
-                    detail=result["error"],
-                )
-
-
-            caption = (
-                result["text"]["caption"]
-            )
-
-
-            return {
-                "tool_name":
-                    "CMAlign",
-
-                "text": result["text"],
-
-                "in_id":
-                    "afr55",
-
-                "in_filename":
-                    result["in_filename"],
-
-                "image":
-                    True,
-
-                "store_misp":
-                    False,
-
-                "description": {
-                    "frame_start": 1,
-                    "frame_end": 1,
-                    "text": caption,
-                },
-
-                "date_iso8601":
-                    date_iso8601,
-            }
-
+                    "error": model_result.get(
+                        "error",
+                        "Image processing failed",
+                    ),
+                })
 
         # ==================================================
-        # 6. MULTIPLE IMAGES / ZIP
+        # 6. Calculate processing statistics
         # ==================================================
 
         successful = sum(
@@ -679,31 +601,27 @@ async def image_to_text(
             for result in results
         )
 
-        failed = (
-            len(results)
-            - successful
-        )
+        failed = len(results) - successful
 
+        # ==================================================
+        # 7. Unified response
+        # ==================================================
 
         return {
-            "tool_name":
-                "CMAlign",
+            "tool_name": "CMAlign",
 
-            "count":
-                len(results),
+            "count": len(results),
 
-            "successful":
-                successful,
+            "successful": successful,
 
-            "failed":
-                failed,
+            "failed": failed,
 
-            "results":
-                results,
+            "results": results,
 
-            "date_iso8601":
-                date_iso8601,
+            "date_iso8601": date_iso8601,
         }
+
+
 
 
     finally:
