@@ -7,7 +7,7 @@ from PIL import Image
 
 import json
 
-def display_rag_results(text):
+def display_rag_results(text, investigative_keywords=None):
     st.subheader("Image Description")
     st.write(text.get("image_description", ""))
 
@@ -55,12 +55,54 @@ def display_rag_results(text):
                 f"**Confidence:** {finding['confidence']}"
             )
 
+    # st.subheader("Investigative Keywords")
+    #
+    # investigative_keywords = text.get("investigative_keywords", [])
+    #
+    # if investigative_keywords:
+    #     st.write(", ".join(investigative_keywords))
+    # else:
+    #     st.info("No investigative keywords identified.")
+
     st.subheader("Investigative Keywords")
 
-    investigative_keywords = text.get("investigative_keywords", [])
+    if investigative_keywords is None:
+        investigative_keywords = text.get("investigative_keywords", [])
 
     if investigative_keywords:
-        st.write(", ".join(investigative_keywords))
+
+        # Exact VR titles from validated findings
+        vr_titles = [
+            finding["vr_title"]
+            for finding in findings
+        ]
+
+        # Additional investigative keywords
+        additional_keywords = [
+            keyword
+            for keyword in investigative_keywords
+            if keyword not in vr_titles
+        ]
+
+        if vr_titles:
+            st.markdown("**VR Categories**")
+
+            for finding in findings:
+                st.markdown(
+                    f"**{finding['vr_id']}** — "
+                    f"`{finding['vr_title']}`"
+                )
+
+        if additional_keywords:
+            st.markdown("**Additional Investigative Keywords**")
+
+            st.markdown(
+                "  \n".join(
+                    f"`{keyword}`"
+                    for keyword in additional_keywords
+                )
+            )
+
     else:
         st.info("No investigative keywords identified.")
 
@@ -405,7 +447,10 @@ with col2:
                         if status_value == "success":
 
                             display_rag_results(
-                                result["description"]["text"]
+                                result["description"]["text"],
+                                investigative_keywords=result.get(
+                                    "investigative_keywords", []
+                                ),
                             )
 
                         else:

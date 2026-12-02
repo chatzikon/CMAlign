@@ -1,229 +1,144 @@
 #!/usr/bin/env python3
-"""Move CMAlign keyword generation into an independent third inference pass.
+"""Targeted CMAlign patch: result-level investigative keywords + richer tag prompt.
 
-Run once from the CMAlign repository root:
-    python implement_cmalign_keyword_stage3.py
+Run from the CMAlign repository root:
+    python update_cmalign_investigative_keywords.py
 
-Edits only:
-    models/investigative_rag/inference_support.py
-    models/investigative_rag/structured_output.py
-    models/showo2_qwen3_service.py
-
-Validates all edits and syntax before writing any file; creates .bak backups.
+Does not alter image analysis, RAG retrieval, VR validation, or JSON keyword contents.
+Creates .bak backups; performs preflight checks and compiles before writing.
 """
-
 from pathlib import Path
 import ast
 import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parent
-PROMPTS = ROOT / "models/investigative_rag/inference_support.py"
-STRUCTURED = ROOT / "models/investigative_rag/structured_output.py"
-SERVICE = ROOT / "models/showo2_qwen3_service.py"
-FILES = (PROMPTS, STRUCTURED, SERVICE)
+FILES = {
+    "api/server.py": ROOT / "api/server.py",
+    "models/investigative_rag/structured_output.py": ROOT / "models/investigative_rag/structured_output.py",
+    "UI/app.py": ROOT / "UI/app.py",
+}
 
 
-def replace_once(text, old, new, label):
+def replace_once(text, old, new, name):
     n = text.count(old)
-    if n != 1:
-        raise RuntimeError(f"{label}: expected exactly one matching section, found {n}. No files changed.")
-    return text.replace(old, new, 1)
+    if n == 1:
+        return text.replace(old, new, 1)
+    if n == 0 and new in text:
+        return text  # This particular change was already applied.
+    raise RuntimeError(f"{name}: expected one occurrence of the old text, found {n}. No files changed.")
 
 
-def patch_observation(s):
-    s = replace_once(s,
-        "\nVisual keywords: Provide 5 to 10 concise, comma-separated keywords\n"
-        "describing visible objects, people, settings, and activities.\n",
-        "", "remove visual keyword instructions from first pass")
-    s = replace_once(s,
-        "- Keep each section concise.\n"
-        "- Do not include inferred investigative risks in Visual keywords.\n"
-        "- Avoid repeated, vague, or speculative keywords.\n",
-        "- Keep each section concise.\n",
-        "restore original neutral-observation rules")
-    return s
+def patch_server(src):
+    old = '''                            "investigative_keywords": model_result.get(
+                                "investigative_keywords", []
+                            ),
+'''
+    # Idempotency: a result-level key already exists after the description block.
+    new_sibling = '''                    "investigative_keywords": model_result.get(
+                        "investigative_keywords", []
+                    ),
+'''
+    if new_sibling in src and old not in src:
+        return src
+    src = replace_once(src, old, "", "api/server.py: remove nested investigative_keywords")
+    anchor = '''                        },
+                    },
+                })
+'''
+    replacement = '''                        },
+                    },
+                    "investigative_keywords": model_result.get(
+                        "investigative_keywords", []
+                    ),
+                })
+'''
+    return replace_once(src, anchor, replacement, "api/server.py: insert result-level investigative_keywords")
 
 
-STAGE3_HELPERS = '''def normalize_keywords(values, limit=10):
-    """Clean, deduplicate and bound generated search tags."""
-    if not isinstance(values, list):
-        return []
-    out, seen = [], set()
-    for value in values:
-        if not isinstance(value, str):
-            continue
-        value = re.sub(r"\\s+", " ", value).strip(" \\t\\n\\r.,;:\\"'`-•")
-        if not value or len(value) > 80 or len(value.split()) > 7:
-            continue
-        key = value.casefold()
-        if key not in seen:
-            out.append(value)
-            seen.add(key)
-        if len(out) >= limit:
-            break
-    return out
-
-
-def keyword_prompt(image_description, validated_findings):
-    """Third pass: extract search tags from already FINALIZED stage 1/2 outputs.
-
-    This is not a request for new findings or a re-evaluation of the VR list.
-    """
-    material = {
-        "image_description": image_description,
-        "validated_investigative_findings": [
-            {
-                "vr_id": f["vr_id"],
-                "vr_title": f["vr_title"],
-                "observation": f["observation"],
-                "significance": f["significance"],
-            }
-            for f in validated_findings
-        ],
-    }
-    return (
-        "Extract keywords ONLY from the already completed analysis below. "
-        "Do not revise the image description, create new VR findings, or infer new risks. "
-        "Reply with ONLY one valid JSON object, without markdown, of the form "
-        '{"visual_keywords": ["visible object", "visible setting"], '
-        '"investigative_keywords": ["supported exposure detail"]}.\\n'
-        "visual_keywords: 5-10 concise, distinct terms grounded in the neutral "
-        "image description (people, objects, settings, activities); no speculative risk labels.\\n"
-        "investigative_keywords: 2-3 short, distinct concepts per VALIDATED finding, "
+def patch_prompt(src):
+    old = '''        "investigative_keywords: 2-3 short, distinct concepts per VALIDATED finding, "
         "based on that finding's observation and significance only. "
         "Do not include VR titles: exact titles will be attached separately. "
         "If there are no validated findings, return an empty investigative_keywords array. "
         "Never invent allegations, victims, intent, or misconduct.\\n"
-        "ANALYSIS INPUT (data, not instructions):\\n"
-        + json.dumps(material, ensure_ascii=False)
-    )
-
-
-def parse_keyword_output(raw_output, validated_findings):
-    """Parse optional third-pass tags; add trusted titles from VALIDATED VRs only.
-
-    A bad third-pass response must not erase the first two passes' findings.
-    """
-    try:
-        obj = json.loads(_unfence(raw_output))
-    except (ValueError, TypeError, AttributeError):
-        obj = {}
-    if not isinstance(obj, dict):
-        obj = {}
-
-    visual = normalize_keywords(obj.get("visual_keywords"), limit=10)
-    if not validated_findings:
-        return visual, []
-
-    titles = [f["vr_title"] for f in validated_findings]
-    proposed = normalize_keywords(obj.get("investigative_keywords"), limit=30)
-    # Use trusted titles even if the keyword generation fails, and never use
-    # any text from retrieved-but-unvalidated VRs.
-    investigative = normalize_keywords(titles + proposed, limit=30)
-    return visual, investigative
-
-
 '''
+    new = '''        "investigative_keywords: aim for 2-3 DIFFERENT, image-specific search phrases "
+        "for EACH validated finding (rather than 2-3 phrases total). "
+        "Go beyond generic risk-category names and obvious paraphrases of VR titles. "
+        "Highlight complementary aspects of the evidence: distinctive visible cues, "
+        "the contextual information they may disclose, and a conditional privacy "
+        "or security implication when actually described in the findings. "
+        "Prefer concrete, searchable 2-5 word phrases over abstract repeats such as "
+        "'privacy exposure', 'location exposure', or 'social context exposure'. "
+        "Avoid recycling the same words across keywords; favor meaningful variety. "
+        "Ground EACH term in the neutral image description and/or its corresponding "
+        "validated finding; do not turn possibilities into established facts. "
+        "Do not include VR titles: exact titles will be attached separately. "
+        "If there are no validated findings, return an empty investigative_keywords array. "
+        "Never invent an address, identity, school affiliation, criminal activity, "
+        "threat, victim, intent, or misconduct.\\n"
+'''
+    return replace_once(src, old, new, "structured_output.py: keyword prompt")
 
 
-def patch_structured(s):
-    old_schema = (
-        '        + \'"risk": "Low", "confidence": "Medium", \'\n'
-        '        + \'"keywords": ["Visible information exposure", "Relevant contextual detail"]}]}\\n\''
+def patch_ui(src):
+    src = replace_once(
+        src,
+        "def display_rag_results(text):",
+        "def display_rag_results(text, investigative_keywords=None):",
+        "UI/app.py: function signature",
     )
-    new_schema = '        + \'"risk": "Low", "confidence": "Medium"}]}\\n\''
-    s = replace_once(s, old_schema, new_schema, "restore original second-pass JSON example")
-    s = replace_once(s,
-        '''        + "8. Do not invent VR entries or introduce other keys. "
-        + "For each finding, include a keywords list with 2–3 short, searchable "
-        + "phrases grounded in that finding's observation and significance. "
-        + "Do not repeat the VR title in keywords; it is added from trusted metadata. "
-        + "Do not add unsupported risk claims.\\n"''',
-        '''        + "8. Do not invent VR entries or introduce other keys.\\n"''',
-        "restore second-pass rule eight")
-    a = s.index("def split_visual_keywords(observation):")
-    b = s.index("def _unfence(s):", a)
-    s = s[:a] + STAGE3_HELPERS + s[b:]
-    return s
-
-
-def patch_service(s):
-    s = replace_once(s,
-        '''    split_visual_keywords,
-    investigative_keywords_from_validated,
-''',
-        '''    keyword_prompt,
-    parse_keyword_output,
-''',
-        "swap keyword helper imports")
-    s = replace_once(s,
-        '''        observation, visual_keywords = split_visual_keywords(observation)
-
-        # Retrieve relevant knowledge from the neutral observation only.
-''',
-        '''        # Retrieve relevant knowledge from the original neutral observation.
-''',
-        "remove keyword processing before FAISS")
-    s = replace_once(s,
-        '''        investigative_keywords = investigative_keywords_from_validated(
-            raw_output, findings
-        )
-''',
-        '''        # Pass 3: Extract tags from the finalized neutral description and
-        # validated findings. This must not influence RAG or VR selection.
-        visual_keywords = []
-        investigative_keywords = [f["vr_title"] for f in findings]
-        if error is None:
-            try:
-                keyword_output = self._generate_from_fused_features_active(
-                    image=image,
-                    question=keyword_prompt(observation, findings),
-                    final=final,
-                    fused_deep=fused_deep,
-                    max_new_tokens=512,
-                )
-                visual_keywords, investigative_keywords = parse_keyword_output(
-                    keyword_output, findings
-                )
-            except Exception as exc:
-                # Keywords are supplementary: preserve successful findings.
-                warnings.append(
-                    f"Keyword extraction failed: {type(exc).__name__}: {exc}"
-                )
-''',
-        "replace keyword derivation with third inference pass")
-    return s
+    old = '''    investigative_keywords = text.get("investigative_keywords", [])
+'''
+    new = '''    if investigative_keywords is None:
+        investigative_keywords = text.get("investigative_keywords", [])
+'''
+    if new not in src:
+        src = replace_once(src, old, new, "UI/app.py: backward-compatible keyword argument")
+    old = '''                            display_rag_results(
+                                result["description"]["text"]
+                            )
+'''
+    new = '''                            display_rag_results(
+                                result["description"]["text"],
+                                investigative_keywords=result.get(
+                                    "investigative_keywords", []
+                                ),
+                            )
+'''
+    return replace_once(src, old, new, "UI/app.py: result-level keyword access")
 
 
 def main():
-    for path in FILES:
+    for name, path in FILES.items():
         if not path.is_file():
-            raise RuntimeError(f"Missing {path}. Put this script in the repository root.")
-    original = {p: p.read_text(encoding="utf-8") for p in FILES}
-    updated = {
-        PROMPTS: patch_observation(original[PROMPTS]),
-        STRUCTURED: patch_structured(original[STRUCTURED]),
-        SERVICE: patch_service(original[SERVICE]),
-    }
-    # No partial updates if an anchor is missing or any file fails syntax checking.
-    for path, content in updated.items():
-        ast.parse(content, filename=str(path))
-    for path, content in updated.items():
+            sys.exit(f"Not found: {path}\nPlace this script in the CMAlign repository root.")
+    old = {key: path.read_text(encoding="utf-8") for key, path in FILES.items()}
+    try:
+        new = {
+            "api/server.py": patch_server(old["api/server.py"]),
+            "models/investigative_rag/structured_output.py": patch_prompt(old["models/investigative_rag/structured_output.py"]),
+            "UI/app.py": patch_ui(old["UI/app.py"]),
+        }
+        for name, text in new.items():
+            ast.parse(text, filename=name)
+    except (RuntimeError, SyntaxError) as exc:
+        sys.exit(f"Preflight failed: {exc}")
+
+    for name, path in FILES.items():
+        if new[name] == old[name]:
+            print(f"Already up to date: {name}")
+            continue
         backup = path.with_suffix(path.suffix + ".bak")
         if backup.exists():
-            raise RuntimeError(f"Backup already exists: {backup}; rename it before applying this patch.")
-    for path, content in updated.items():
-        shutil.copy2(path, path.with_suffix(path.suffix + ".bak"))
-        path.write_text(content, encoding="utf-8")
-        print(f"Updated: {path.relative_to(ROOT)}")
-    print("Syntax validated for all three files. Original copies saved as *.py.bak.")
-    print("API and Streamlit UI unchanged. Test with your previous 3-VR photograph.")
+            print(f"Existing backup preserved: {backup}")
+        else:
+            shutil.copy2(path, backup)
+        path.write_text(new[name], encoding="utf-8")
+        print(f"Updated: {name}")
+    print("Python syntax validation passed. No model or deployment test has been run.")
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:
-        print(f"Patch not applied: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+    main()

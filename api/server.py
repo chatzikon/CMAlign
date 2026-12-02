@@ -571,11 +571,11 @@ async def image_to_text(
                             "investigative_findings": model_result.get(
                                 "investigative_findings", []
                             ),
-                            "investigative_keywords": model_result.get(
-                                "investigative_keywords", []
-                            ),
                         },
                     },
+                    "investigative_keywords": model_result.get(
+                        "investigative_keywords", []
+                    ),
                 })
 
             # ----------------------------------------------
