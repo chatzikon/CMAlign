@@ -8,9 +8,15 @@ from PIL import Image
 import json
 
 def display_rag_results(text):
-
     st.subheader("Image Description")
     st.write(text.get("image_description", ""))
+
+    st.subheader("Visual Keywords")
+    visual_keywords = text.get("visual_keywords", [])
+    if visual_keywords:
+        st.write(", ".join(visual_keywords))
+    else:
+        st.info("No visual keywords extracted.")
 
     st.subheader("Investigative Findings")
 
@@ -18,7 +24,6 @@ def display_rag_results(text):
 
     if not findings:
         st.info("No applicable knowledge entries identified.")
-        return
 
     risk_colors = {
         "Low": "green",
@@ -49,6 +54,15 @@ def display_rag_results(text):
             col2.markdown(
                 f"**Confidence:** {finding['confidence']}"
             )
+
+    st.subheader("Investigative Keywords")
+
+    investigative_keywords = text.get("investigative_keywords", [])
+
+    if investigative_keywords:
+        st.write(", ".join(investigative_keywords))
+    else:
+        st.info("No investigative keywords identified.")
 
 
 API_URL = os.getenv(
