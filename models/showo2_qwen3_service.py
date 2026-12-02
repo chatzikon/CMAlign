@@ -37,8 +37,8 @@ from models.investigative_rag.inference_support import (
 from models.investigative_rag.structured_output import (
     structured_prompt,
     parse_and_validate,
-    split_visual_keywords,
-    investigative_keywords_from_validated,
+    keyword_prompt,
+    parse_keyword_output,
     render_report,
     StructuredOutputError,
 )
@@ -918,9 +918,7 @@ class Showo2Qwen3Service:
             max_new_tokens=300,
         )
 
-        observation, visual_keywords = split_visual_keywords(observation)
-
-        # Retrieve relevant knowledge from the neutral observation only.
+        # Retrieve relevant knowledge from the original neutral observation.
         context, records = retrieve_context(
             self.rag_retriever,
             observation,
@@ -957,9 +955,27 @@ class Showo2Qwen3Service:
         except StructuredOutputError as exc:
             error = str(exc)
 
-        investigative_keywords = investigative_keywords_from_validated(
-            raw_output, findings
-        )
+        # Pass 3: Extract tags from the finalized neutral description and
+        # validated findings. This must not influence RAG or VR selection.
+        visual_keywords = []
+        investigative_keywords = [f["vr_title"] for f in findings]
+        if error is None:
+            try:
+                keyword_output = self._generate_from_fused_features_active(
+                    image=image,
+                    question=keyword_prompt(observation, findings),
+                    final=final,
+                    fused_deep=fused_deep,
+                    max_new_tokens=512,
+                )
+                visual_keywords, investigative_keywords = parse_keyword_output(
+                    keyword_output, findings
+                )
+            except Exception as exc:
+                # Keywords are supplementary: preserve successful findings.
+                warnings.append(
+                    f"Keyword extraction failed: {type(exc).__name__}: {exc}"
+                )
 
         print("\n" + "=" * 60, flush=True)
         print(
