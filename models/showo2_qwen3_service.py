@@ -37,6 +37,8 @@ from models.investigative_rag.inference_support import (
 from models.investigative_rag.structured_output import (
     structured_prompt,
     parse_and_validate,
+    split_visual_keywords,
+    investigative_keywords_from_validated,
     render_report,
     StructuredOutputError,
 )
@@ -916,7 +918,9 @@ class Showo2Qwen3Service:
             max_new_tokens=300,
         )
 
-        # Retrieve relevant knowledge
+        observation, visual_keywords = split_visual_keywords(observation)
+
+        # Retrieve relevant knowledge from the neutral observation only.
         context, records = retrieve_context(
             self.rag_retriever,
             observation,
@@ -953,6 +957,10 @@ class Showo2Qwen3Service:
         except StructuredOutputError as exc:
             error = str(exc)
 
+        investigative_keywords = investigative_keywords_from_validated(
+            raw_output, findings
+        )
+
         print("\n" + "=" * 60, flush=True)
         print(
             render_report(observation, findings, error, raw_output),
@@ -967,7 +975,9 @@ class Showo2Qwen3Service:
             ),
             "rag_enabled": True,
             "image_description": observation,
+            "visual_keywords": visual_keywords,
             "investigative_findings": findings,
+            "investigative_keywords": investigative_keywords,
             "retrieved_knowledge": records,
             "structured_validation_warnings": warnings,
             "structured_validation_error": error,

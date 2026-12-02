@@ -8,9 +8,6 @@ from PIL import Image
 import json
 
 def display_rag_results(text):
-    if not text.get("rag_enabled", False):
-        st.success(text.get("caption", ""))
-        return
 
     st.subheader("Image Description")
     st.write(text.get("image_description", ""))
@@ -21,6 +18,7 @@ def display_rag_results(text):
 
     if not findings:
         st.info("No applicable knowledge entries identified.")
+        return
 
     risk_colors = {
         "Low": "green",
@@ -31,6 +29,7 @@ def display_rag_results(text):
 
     for finding in findings:
         with st.container(border=True):
+
             st.markdown(
                 f"**{finding['vr_id']} — {finding['vr_title']}**"
             )
@@ -47,16 +46,9 @@ def display_rag_results(text):
             color = risk_colors.get(risk, "gray")
 
             col1.markdown(f"**Risk:** :{color}[{risk}]")
-            col2.markdown(f"**Confidence:** {finding['confidence']}")
-
-    with st.expander("Retrieved Knowledge"):
-        st.json(text.get("retrieved_knowledge", []))
-
-    with st.expander("RAG Provenance"):
-        st.json(text.get("rag_provenance", {}))
-
-    for warning in text.get("structured_validation_warnings", []):
-        st.warning(warning)
+            col2.markdown(
+                f"**Confidence:** {finding['confidence']}"
+            )
 
 
 API_URL = os.getenv(
@@ -344,103 +336,72 @@ with col2:
 
 
                     # ======================================
-                    # SINGLE IMAGE RESPONSE
+                    # UNIFIED RESPONSE
                     #
-                    # Keep compatibility with the original
-                    # API response.
+                    # Handles single images, multiple images
+                    # and ZIP archives.
                     # ======================================
 
-                    if "results" not in data:
+                    total = data.get(
+                        "count",
+                        len(data["results"]),
+                    )
 
-                        caption = (
-                            data["text"]["caption"]
-                        )
+                    successful = data.get(
+                        "successful",
+                        0,
+                    )
 
-                        filename = data.get(
+                    failed = data.get(
+                        "failed",
+                        0,
+                    )
+
+                    st.markdown(
+                        "### Processing complete"
+                    )
+
+                    st.write(
+                        f"Processed: **{total}**  "
+                        f"| Successful: **{successful}**  "
+                        f"| Failed: **{failed}**"
+                    )
+
+                    st.divider()
+
+                    for index, result in enumerate(
+                        data["results"],
+                        start=1,
+                    ):
+
+                        filename = result.get(
                             "in_filename",
-                            "Image",
+                            f"Image {index}",
+                        )
+
+                        status_value = result.get(
+                            "status",
+                            "error",
                         )
 
                         st.markdown(
-                            f"### {filename}"
+                            f"#### {index}. {filename}"
                         )
 
-                        display_rag_results(data["text"])
+                        if status_value == "success":
 
-                    # ======================================
-                    # MULTIPLE IMAGES / ZIP RESPONSE
-                    # ======================================
-
-                    else:
-
-                        total = data.get(
-                            "count",
-                            len(data["results"]),
-                        )
-
-                        successful = data.get(
-                            "successful",
-                            0,
-                        )
-
-                        failed = data.get(
-                            "failed",
-                            0,
-                        )
-
-                        st.markdown(
-                            "### Processing complete"
-                        )
-
-                        st.write(
-                            f"Processed: **{total}**  "
-                            f"| Successful: "
-                            f"**{successful}**  "
-                            f"| Failed: "
-                            f"**{failed}**"
-                        )
-
-                        st.divider()
-
-                        for index, result in enumerate(
-                            data["results"],
-                            start=1,
-                        ):
-
-                            filename = result.get(
-                                "in_filename",
-                                f"Image {index}",
+                            display_rag_results(
+                                result["description"]["text"]
                             )
 
-                            status_value = result.get(
-                                "status",
-                                "success",
+                        else:
+
+                            error = result.get(
+                                "error",
+                                "Unknown processing error",
                             )
 
-                            st.markdown(
-                                f"#### {index}. "
-                                f"{filename}"
-                            )
-
-                            if (
-                                status_value
-                                == "success"
-                            ):
-
-
-
-                                display_rag_results(result["text"])
-
-                            else:
-
-                                error = result.get(
-                                    "error",
-                                    "Unknown processing error",
-                                )
-
-                                st.error(
-                                    error
-                                )
+                            st.error(error)
 
                 except requests.HTTPError as exc:
 

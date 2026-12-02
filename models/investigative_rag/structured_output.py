@@ -42,7 +42,8 @@ def structured_prompt(existing_prompt, retrieved_records):
         + '{"investigative_findings": [{"vr_id": "VR-000", "vr_title": "Exact title", '
         + '"observation": "Visible, concrete scene evidence", '
         + '"significance": "Relevant investigative implication or meaningful reassuring context", '
-        + '"risk": "Low", "confidence": "Medium"}]}\n'
+        + '"risk": "Low", "confidence": "Medium", '
+        + '"keywords": ["Visible information exposure", "Relevant contextual detail"]}]}\n'
 
         + "The values above are illustrative schema placeholders, "
         + "NOT findings or permitted IDs.\n"
@@ -94,7 +95,11 @@ def structured_prompt(existing_prompt, retrieved_records):
 
         + "7. Confidence must be Low, Medium, or High and reflects the complete finding.\n"
 
-        + "8. Do not invent VR entries or introduce other keys.\n"
+        + "8. Do not invent VR entries or introduce other keys. "
+        + "For each finding, include a keywords list with 2–3 short, searchable "
+        + "phrases grounded in that finding's observation and significance. "
+        + "Do not repeat the VR title in keywords; it is added from trusted metadata. "
+        + "Do not add unsupported risk claims.\n"
 
         # Merged former rules 9 and 10
         + "9. Be sensitive to meaningful investigative information, "
@@ -152,6 +157,69 @@ def structured_prompt(existing_prompt, retrieved_records):
         + "because a VR was retrieved.\n"
     )
 
+
+
+
+def split_visual_keywords(observation):
+    """Split the first-pass neutral report from its visible-only keyword line.
+
+    If the model does not provide the requested line, preserve the complete
+    observation and return [] rather than inventing tags.
+    """
+    match = re.search(r"(?im)^\s*Visual keywords\s*:\s*(.*)$", observation)
+    if match is None:
+        return observation.strip(), []
+    description = (observation[:match.start()] + observation[match.end():]).strip()
+    keywords = normalize_keywords(re.split(r"[,;]", match.group(1)), limit=10)
+    return description, keywords
+
+
+def normalize_keywords(values, limit=10):
+    """Clean, deduplicate and bound generated search tags."""
+    if not isinstance(values, list):
+        return []
+    out, seen = [], set()
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        value = re.sub(r"\s+", " ", value).strip(" \t\n\r.,;:\"'`-•")
+        if not value or len(value) > 80 or len(value.split()) > 7:
+            continue
+        key = value.casefold()
+        if key not in seen:
+            out.append(value)
+            seen.add(key)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def investigative_keywords_from_validated(raw_text, validated_findings):
+    """Return exact VR titles + model-proposed tags of ONLY validated findings.
+
+    Invalid or merely retrieved VRs cannot contribute tags. The model's
+    proposed terms are descriptive search labels, not additional risk findings.
+    """
+    if not validated_findings:
+        return []
+    try:
+        data = json.loads(_unfence(raw_text))
+    except (ValueError, TypeError):
+        data = {}
+    entries = data.get("investigative_findings", []) if isinstance(data, dict) else []
+    by_id = {}
+    if isinstance(entries, list):
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("vr_id"), str):
+                by_id.setdefault(entry["vr_id"], entry)
+    terms = []
+    for finding in validated_findings:
+        terms.append(finding["vr_title"])
+        entry = by_id.get(finding["vr_id"], {})
+        proposed = entry.get("keywords", [])
+        if isinstance(proposed, list):
+            terms.extend(normalize_keywords(proposed, limit=3))
+    return normalize_keywords(terms, limit=30)
 
 def _unfence(s):
     s = s.strip()

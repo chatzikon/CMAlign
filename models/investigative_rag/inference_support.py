@@ -21,12 +21,17 @@ Relevant visual details: Mention visible signs, distinctive
 features, personal belongings, security equipment,
 or other details that may provide contextual information.
 
+Visual keywords: Provide 5 to 10 concise, comma-separated keywords
+describing visible objects, people, settings, and activities.
+
 Rules:
 - Describe only visible information.
 - Do not infer criminal activity, intention, or risk.
 - Do not identify individuals.
 - Do not invent details.
 - Keep each section concise.
+- Do not include inferred investigative risks in Visual keywords.
+- Avoid repeated, vague, or speculative keywords.
 """
 
 

@@ -565,8 +565,14 @@ async def image_to_text(
                                 "image_description", ""
                             ),
 
+                            "visual_keywords": model_result.get(
+                                "visual_keywords", []
+                            ),
                             "investigative_findings": model_result.get(
                                 "investigative_findings", []
+                            ),
+                            "investigative_keywords": model_result.get(
+                                "investigative_keywords", []
                             ),
                         },
                     },
