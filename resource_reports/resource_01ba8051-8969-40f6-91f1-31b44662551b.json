@@ -1,0 +1,35 @@
+{
+  "report_id": "01ba8051-8969-40f6-91f1-31b44662551b",
+  "started_at_utc": "2026-12-04T10:03:55.680526+00:00",
+  "completed_at_utc": "2026-12-04T10:04:34.350130+00:00",
+  "duration_seconds": 38.67,
+  "outcome": "completed",
+  "images": {
+    "count": 1,
+    "successful": 1,
+    "failed": 0
+  },
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 5080",
+    "total_vram_gib": 15.468,
+    "peak_pytorch_allocated_gib": 9.048,
+    "peak_pytorch_reserved_gib": 9.428
+  },
+  "ram": {
+    "peak_process_rss_gib": 13.727,
+    "total_system_ram_gib": 31.272,
+    "minimum_system_available_gib": 12.761
+  },
+  "disk": {
+    "checkpoint_files_gib": 0.631,
+    "huggingface_cache_gib": 13.635,
+    "peak_request_temp_gib": 0.0,
+    "available_disk_gib": 776.396
+  },
+  "notes": [
+    "GPU peak is PyTorch memory on CUDA device 0, not other GPU processes.",
+    "CPU RAM and temporary storage are sampled; brief peaks may be missed.",
+    "GPU peak statistics are process-wide; avoid overlapping monitored requests.",
+    "Checkpoint and Hugging Face cache measurements may omit custom paths."
+  ]
+}

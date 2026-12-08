@@ -28,6 +28,7 @@ services:
     volumes:
       - ./checkpoints:/app/checkpoints:ro
       - ./hf-cache:/hf-cache
+      - ./resource_reports:/app/resource_reports
 
     healthcheck:
       test:

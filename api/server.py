@@ -7,6 +7,8 @@ from fastapi import (
     status,
 )
 
+from models.resource_monitor import ResourceMonitor
+
 from fastapi.security import (
     HTTPBearer,
     HTTPAuthorizationCredentials,
@@ -42,8 +44,8 @@ WAN_VAE_PATH = os.getenv(
     "checkpoints/Wan2.1_VAE.pth",
 )
 
-SHOWO_STAGE2_CHECKPOINT = os.getenv(
-    "SHOWO_STAGE2_CHECKPOINT",
+SHOWO_STAGE1_CHECKPOINT = os.getenv(
+    "SHOWO_STAGE1_CHECKPOINT",
     "checkpoints/showo2_qwen3_stage1_v2.pt",
 )
 
@@ -87,7 +89,7 @@ PROCESSING_CHUNK_SIZE = 128
 
 showo = Showo2Qwen3Service(
     wan_vae_path=WAN_VAE_PATH,
-    stage2_checkpoint=SHOWO_STAGE2_CHECKPOINT,
+    stage1_checkpoint=SHOWO_STAGE1_CHECKPOINT,
 )
 
 
@@ -460,6 +462,14 @@ async def image_to_text(
         )
     )
 
+    monitor = ResourceMonitor(temp_dir=tmp_dir).start()
+
+    report_stats = {
+        "count": None,
+        "successful": None,
+        "failed": None,
+    }
+
 
     try:
 
@@ -608,6 +618,12 @@ async def image_to_text(
 
         failed = len(results) - successful
 
+        report_stats.update(
+            count=len(results),
+            successful=successful,
+            failed=failed,
+        )
+
         # ==================================================
         # 7. Unified response
         # ==================================================
@@ -630,6 +646,14 @@ async def image_to_text(
 
 
     finally:
+
+        try:
+            monitor.finish(
+                **report_stats,
+                outcome="completed" if report_stats["count"] is not None else "error",
+            )
+        except Exception as exc:
+            print(f"Resource monitoring failed: {exc}", flush=True)
 
         # ==================================================
         # GUARANTEED CLEANUP
