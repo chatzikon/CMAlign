@@ -246,7 +246,7 @@ class Showo2Qwen3Service:
     def __init__(
         self,
         wan_vae_path,
-        stage2_checkpoint,
+        stage1_checkpoint,
         showo_model="showlab/show-o2-1.5B",
         qwen_model="Qwen/Qwen3-VL-4B-Instruct"
     ):
@@ -262,8 +262,8 @@ class Showo2Qwen3Service:
             wan_vae_path
         )
 
-        self.stage2_checkpoint = Path(
-            stage2_checkpoint
+        self.stage1_checkpoint = Path(
+            stage1_checkpoint
         )
 
         self.showo_model = showo_model
@@ -294,19 +294,19 @@ class Showo2Qwen3Service:
                 f"{self.wan_vae_path}"
             )
 
-        if not self.stage2_checkpoint.exists():
+        if not self.stage1_checkpoint.exists():
             raise FileNotFoundError(
-                f"Stage-2 checkpoint not found: "
-                f"{self.stage2_checkpoint}"
+                f"Stage-1 checkpoint not found: "
+                f"{self.stage1_checkpoint}"
             )
 
         print(
-            "Loading Stage-2 checkpoint:",
-            self.stage2_checkpoint,
+            "Loading Stage-1 checkpoint:",
+            self.stage1_checkpoint,
         )
 
         checkpoint = torch.load(
-            self.stage2_checkpoint,
+            self.stage1_checkpoint,
             map_location="cpu",
             weights_only=False,
         )
