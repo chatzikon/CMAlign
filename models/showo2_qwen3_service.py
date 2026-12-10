@@ -272,7 +272,7 @@ class Showo2Qwen3Service:
         self._inference_lock = threading.Lock()
 
         self.use_rag = True
-        self.rag_top_k = 5
+        self.rag_top_k = 9
         self.rag_min_score = None
 
         self.rag_retriever = None
@@ -925,6 +925,24 @@ class Showo2Qwen3Service:
             top_k=self.rag_top_k,
             min_score=self.rag_min_score,
         )
+
+        print("\n========== RAG RETRIEVAL DEBUG ==========", flush=True)
+
+        print("Requested top_k:", self.rag_top_k, flush=True)
+
+        print("Retrieved records:", [
+            r.get("id") for r in records
+        ], flush=True)
+
+        print("Knowledge entries actually included in context:", [
+            line.split(" — ")[0].replace("Knowledge ID: ", "")
+            for line in context.splitlines()
+            if line.startswith("Knowledge ID:")
+        ], flush=True)
+
+        print("Context length:", len(context), flush=True)
+
+        print("=========================================\n", flush=True)
 
         prompt = structured_prompt(
             final_prompt(question, context),
