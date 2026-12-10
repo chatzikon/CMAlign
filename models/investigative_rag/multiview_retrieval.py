@@ -85,9 +85,17 @@ def _format_compact(hits: list[dict], max_chars=MAX_CONTEXT_CHARS) -> tuple[str,
         row = hit['entry']
         # Prefer evidence-first v2/v2.1 fields while retaining fallbacks for
         # older 19-VR datasets.
-        evidence = row.get('positive_visual_evidence') or row.get('visual_evidence_required')
-        exposure = row.get('information_exposure') or row.get('information_exposed')
-        exclusions = row.get('exclusions') or []
+        # v3.2: Evidence-first v2.1 rules live INSIDE finding_rule.
+        # The previous compact formatter mistakenly read the top-level keys,
+        # leaving positive visual evidence and exclusions mostly blank.
+        rule = row.get('finding_rule') or {}
+        evidence = (rule.get('positive_visual_evidence')
+                    or row.get('positive_visual_evidence')
+                    or row.get('visual_evidence_required'))
+        exposure = (rule.get('information_exposure')
+                    or row.get('information_exposure')
+                    or row.get('information_exposed'))
+        exclusions = rule.get('exclusions') or row.get('exclusions') or []
         boundaries = row.get('distinct_from') or {}
         if isinstance(boundaries, dict):
             boundaries = [f'{key}: {value}' for key, value in boundaries.items()]
@@ -136,8 +144,34 @@ def retrieve_context_multiview(retriever, observation, top_k=5, min_score=None):
             scores[vr_id] += weight / (20.0 + rank)  # weighted reciprocal-rank fusion
             best_similarity[vr_id] = max(best_similarity[vr_id], float(hit['score']))
 
-    ranked = sorted(scores, key=lambda vr: (-scores[vr], -best_similarity[vr], vr))
-    selected = [by_id[vr] for vr in ranked[:output_cap]]
+    ranked = sorted(
+        scores,
+        key=lambda vr: (-scores[vr], -best_similarity[vr], vr),
+    )
+
+    # Preserve candidates representing complementary
+    # aspects of the image.
+    selected_ids = []
+
+    # Reserve one candidate from each specialized view.
+    for view_name in ("subjects", "setting", "details"):
+        if view_name not in per_view:
+            continue
+
+        for vr_id in per_view[view_name]:
+            if vr_id not in selected_ids:
+                selected_ids.append(vr_id)
+                break
+
+    # Fill remaining places according to fused ranking.
+    for vr_id in ranked:
+        if len(selected_ids) >= output_cap:
+            break
+
+        if vr_id not in selected_ids:
+            selected_ids.append(vr_id)
+
+    selected = [by_id[vr_id] for vr_id in selected_ids[:output_cap]]
     context, included_ids = _format_compact(selected)
     selected = [hit for hit in selected if hit['entry']['id'] in included_ids]
     records = [{
