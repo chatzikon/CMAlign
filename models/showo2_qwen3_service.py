@@ -919,7 +919,8 @@ class Showo2Qwen3Service:
         )
 
         # Retrieve relevant knowledge from the original neutral observation.
-        context, records = retrieve_context(
+        from models.investigative_rag.multiview_retrieval import retrieve_context_multiview
+        context, records = retrieve_context_multiview(
             self.rag_retriever,
             observation,
             top_k=self.rag_top_k,
