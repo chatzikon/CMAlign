@@ -985,13 +985,25 @@ class Showo2Qwen3Service:
                     question=keyword_prompt(observation, findings),
                     final=final,
                     fused_deep=fused_deep,
-                    max_new_tokens=512,
+                    max_new_tokens=max(
+                        512,
+                        256 + 320 * len(findings)
+                    ),
                 )
+
+                print(
+                    f"\nKEYWORD RAW OUTPUT:\n{keyword_output}\n",
+                    flush=True
+                )
+
                 visual_keywords, investigative_keywords = parse_keyword_output(
                     keyword_output, findings
                 )
+
             except Exception as exc:
-                # Keywords are supplementary: preserve successful findings.
+                import traceback
+                traceback.print_exc()
+
                 warnings.append(
                     f"Keyword extraction failed: {type(exc).__name__}: {exc}"
                 )
